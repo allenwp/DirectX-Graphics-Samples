@@ -12,6 +12,19 @@
 #include "present.hlsli"
 #include "color.hlsli"
 
+float3 ST2084ToLinear(float3 rgb)
+{
+    float m1 = 2610.0 / 4096.0 / 4;
+    float m2 = 2523.0 / 4096.0 * 128;
+    float c1 = 3424.0 / 4096.0;
+    float c2 = 2413.0 / 4096.0 * 32;
+    float c3 = 2392.0 / 4096.0 * 32;
+    rgb = pow(rgb, 1.0 / m2);
+    rgb = max(rgb - c1, 0.0) / (c2 - c3 * rgb);
+    rgb = pow(rgb, 1.0 / m1);
+    return rgb;
+}
+
 float3 PSMain(PSInput input) : SV_TARGET
 {
     // The scene, including brightness bars and color palettes, is rendered with linear gamma and Rec.709 primaries. (DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709) 
@@ -41,6 +54,32 @@ float3 PSMain(PSInput input) : SV_TARGET
     else // displayCurve == DISPLAY_CURVE_LINEAR
     {
         // Just pass through
+    }
+    
+    // Test gradient aligned to ST2084:
+    if (input.uv.y > 0.07 && input.uv.y < 0.7)
+    {
+        // Draw gradient aligned to DISPLAY_CURVE_ST2084:
+        result = input.uv.x / 20.0 + 0.3; // Dark gradient
+        //result = input.uv.x / 10.0 + 0.4; // mid gradient
+        //result = input.uv.x / 20.0 + 0.5; // light gradient
+        
+        const float st2084max = 10000.0;
+        const float hdrScalar = standardNits / st2084max;
+        
+        if (displayCurve == DISPLAY_CURVE_LINEAR || displayCurve == DISPLAY_CURVE_SRGB)
+        {
+            // convert DISPLAY_CURVE_ST2084 back to Linear
+            result = ST2084ToLinear(result);
+            // No need to perform Rec2020ToRec709 colour transform because R, G, and B are equal values (greyscale)
+            result /= hdrScalar;
+            
+            if (displayCurve == DISPLAY_CURVE_SRGB)
+            {
+                // Note: this needs SDR content brightness to be set to 0, which equals standardNits (80 nits)
+                result = LinearToSRGB(result);
+            }
+        }
     }
 
     return result;
